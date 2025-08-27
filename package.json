@@ -13,10 +13,13 @@
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
-      {
-        "command": "manine-commands.helloWorld",
-        "title": "Hello World"
-      }
+      {"command": "manine-commands.helloWorld", "title": "Hello World"},
+      {"command": "manine-commands.manineRunScene", "title": "Manine: Run Scene"},
+      {"command": "manine-commands.manineExit", "title": "Manine: Exit Scene"},
+      {"command": "manine-commands.manineCheckpointPaste", "title": "Manine: Checkpoint Paste"},
+      {"command": "manine-commands.manineRecordedCheckpointPaste", "title": "Manine: Recorded Checkpoint Paste"},
+      {"command": "manine-commands.manineSkippedCheckpointPaste", "title": "Manine: Skipped Checkpoint Paste"},
+      {"command": "manine-commands.manineOpenMirroredDirectory", "title": "Manine: Open Mirrored Directory"}
     ]
   },
   "scripts": {
