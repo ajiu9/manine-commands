@@ -1,8 +1,8 @@
 {
   "name": "manine-commands",
   "displayName": "manine-commands",
-  "description": "manine commands",
-  "version": "0.0.1",
+  "description": "Manim workflow commands — port of 3b1b's Sublime custom commands to VS Code",
+  "version": "0.1.0",
   "publisher": "ajiu9",
   "main": "./out/extension.js",
   "repository": {
@@ -15,15 +15,63 @@
   "categories": [
     "Other"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onLanguage:python"
+  ],
   "contributes": {
     "commands": [
-      {"command": "manine-commands.manineRunScene", "title": "Manine: Run Scene"},
-      {"command": "manine-commands.manineExit", "title": "Manine: Exit Scene"},
-      {"command": "manine-commands.manineCheckpointPaste", "title": "Manine: Checkpoint Paste"},
-      {"command": "manine-commands.manineRecordedCheckpointPaste", "title": "Manine: Recorded Checkpoint Paste"},
-      {"command": "manine-commands.manineSkippedCheckpointPaste", "title": "Manine: Skipped Checkpoint Paste"},
-      {"command": "manine-commands.manineOpenMirroredDirectory", "title": "Manine: Open Mirrored Directory"}
+      { "command": "manine-commands.manineRunScene", "title": "Manim: Run Scene" },
+      { "command": "manine-commands.manineReload", "title": "Manim: Reload" },
+      { "command": "manine-commands.manineExit", "title": "Manim: Exit" },
+      { "command": "manine-commands.manineCheckpointPaste", "title": "Manim: Checkpoint Paste" },
+      { "command": "manine-commands.manineRecordedCheckpointPaste", "title": "Manim: Recorded Checkpoint Paste" },
+      { "command": "manine-commands.manineSkippedCheckpointPaste", "title": "Manim: Skipped Checkpoint Paste" },
+      { "command": "manine-commands.manineRender", "title": "Manim: Render (stage command)" },
+      { "command": "manine-commands.manineOpenMirroredDirectory", "title": "Manim: Open Mirrored Directory" }
+    ],
+    "configuration": {
+      "title": "Manim Commands",
+      "properties": {
+        "manine-commands.backend": {
+          "type": "string",
+          "default": "manimgl",
+          "enum": ["manimgl", "manine"],
+          "description": "The manim backend to use (manimgl or manine)"
+        },
+        "manine-commands.mirroredDirectory.source": {
+          "type": "string",
+          "default": "",
+          "description": "Source directory for mirrored directory mapping"
+        },
+        "manine-commands.mirroredDirectory.target": {
+          "type": "string",
+          "default": "",
+          "description": "Target directory for mirrored directory mapping"
+        },
+        "manine-commands.shellPrefix": {
+          "type": "string",
+          "default": "",
+          "description": "Shell command to run before manim commands (e.g. 'micromamba activate manine &&')"
+        }
+      }
+    },
+    "keybindings": [
+      { "command": "manine-commands.manineRunScene", "key": "cmd+enter", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineRunScene", "key": "ctrl+enter", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineReload", "key": "ctrl+cmd+enter", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineReload", "key": "ctrl+alt+enter", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineExit", "key": "cmd+shift+x", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineExit", "key": "ctrl+shift+x", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineCheckpointPaste", "key": "cmd+shift+c", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineCheckpointPaste", "key": "ctrl+shift+c", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineRecordedCheckpointPaste", "key": "cmd+shift+alt+c", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineRecordedCheckpointPaste", "key": "ctrl+shift+alt+c", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineSkippedCheckpointPaste", "key": "cmd+shift+alt+s", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineSkippedCheckpointPaste", "key": "ctrl+shift+alt+s", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineRender", "key": "cmd+shift+enter", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineRender", "key": "ctrl+shift+enter", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineOpenMirroredDirectory", "key": "cmd+shift+alt+o", "when": "editorLangId == python" },
+      { "command": "manine-commands.manineOpenMirroredDirectory", "key": "ctrl+shift+alt+o", "when": "editorLangId == python" }
     ]
   },
   "scripts": {

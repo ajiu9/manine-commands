@@ -1,115 +1,420 @@
-// The module 'vscode' contains the VS Code extensibility API
-// Import the module and reference it with the alias vscode in your code below
 import * as vscode from 'vscode';
+import { exec } from 'node:child_process';
+import * as path from 'node:path';
 
-// This method is called when your extension is activated
-// Your extension is activated the very first time the command is executed
+// ---------------------------------------------------------------------------
+// IPython state tracking (terminal name → is in IPython session)
+// ---------------------------------------------------------------------------
+const ipythonState = new Map<string, boolean>();
+const firstRunTime = new Map<string, number>(); // terminal → timestamp of first-run command
+const ipythonFile = new Map<string, string>();  // terminal → file path loaded in IPython
+
+// ---------------------------------------------------------------------------
+// Config helpers
+// ---------------------------------------------------------------------------
+function config() {
+  return vscode.workspace.getConfiguration('manine-commands');
+}
+
+function backend(): string {
+  return config().get<string>('backend', 'manimgl');
+}
+
+// ---------------------------------------------------------------------------
+// Terminal helpers
+// ---------------------------------------------------------------------------
+function findOrCreateTerminal(name: string): vscode.Terminal {
+  const existing = vscode.window.terminals.find(t => t.name === name);
+  return existing ?? vscode.window.createTerminal(name);
+}
+
+function sendText(
+  terminal: vscode.Terminal,
+  text: string,
+  opts: { center?: boolean; newline?: boolean } = {},
+) {
+  const { center = true, newline = true } = opts;
+  if (center) {
+    terminal.sendText('\x0C', false); // Ctrl+L
+  }
+  terminal.sendText(text, newline);
+}
+
+function isIpython(name: string): boolean {
+  const exists = vscode.window.terminals.some(t => t.name === name);
+  if (!exists) {
+    ipythonState.delete(name);
+    firstRunTime.delete(name);
+    return false;
+  }
+  // Only report active after at least 5 seconds since first command (give manimgl time to start)
+  const startTime = firstRunTime.get(name);
+  if (startTime && Date.now() - startTime < 5000) {
+    return false;
+  }
+  return ipythonState.get(name) ?? false;
+}
+
+function setIpython(name: string, active: boolean) {
+  ipythonState.set(name, active);
+}
+
+// ---------------------------------------------------------------------------
+// Scene parsing
+// ---------------------------------------------------------------------------
+interface SceneInfo {
+  sceneName: string;
+  classLine: number;       // 0-based line of "class Xxx(…Scene):"
+  constructEndLine: number; // 0-based last meaningful line of construct()
+}
+
+/**
+ * Parse the document to find:
+ *  - the Scene class the cursor is inside
+ *  - the last line of that class's construct() method (for -e embed)
+ */
+function getSceneInfo(document: vscode.TextDocument, cursorLine: number): SceneInfo {
+  const text = document.getText();
+  const lines = text.split('\n');
+  const classRegex = /^(\s*)class\s+([A-Za-z0-9_]+)\s*\(.*\):/;
+
+  // Collect all class definitions
+  const classes: Array<{ name: string; line: number; indent: number }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(classRegex);
+    if (m) {
+      classes.push({ name: m[2], line: i, indent: m[1].length });
+    }
+  }
+
+  // Find the class before (or at) the cursor
+  const target = classes
+    .filter(c => c.line <= cursorLine)
+    .sort((a, b) => b.line - a.line)[0];
+
+  if (!target) {
+    throw new Error('No class definition found before cursor');
+  }
+
+  const constructEnd = findConstructEnd(lines, target.line, target.indent);
+
+  return { sceneName: target.name, classLine: target.line, constructEndLine: constructEnd };
+}
+
+/**
+ * Find the last line of construct() within a class body.
+ * Works by scanning line-by-line using indentation.
+ */
+function findConstructEnd(lines: string[], classLine: number, classIndent: number): number {
+  const methodIndent = classIndent + 4; // standard 4-space indent for methods
+  const defPattern = /^\s*def\s/;
+  let constructStart = -1;
+
+  // Step 1: find "def construct(self)"
+  for (let i = classLine + 1; i < lines.length; i++) {
+    const line = lines[i];
+    const indent = line.search(/\S/);
+    if (indent === -1) { continue; }
+    if (indent <= classIndent) { break; }
+
+    if (indent === methodIndent && /def\s+construct\s*\(/.test(line)) {
+      constructStart = i;
+      break;
+    }
+  }
+
+  if (constructStart === -1) {
+    return findClassEnd(lines, classLine, classIndent);
+  }
+
+  // Step 2: find where construct() ends
+  for (let i = constructStart + 1; i < lines.length; i++) {
+    const line = lines[i];
+    const indent = line.search(/\S/);
+    if (indent === -1) { continue; }
+
+    if (indent <= classIndent) { return i - 1; }
+    if (indent <= methodIndent && defPattern.test(line)) { return i - 1; }
+  }
+
+  return lines.length - 1;
+}
+
+function findClassEnd(lines: string[], classLine: number, classIndent: number): number {
+  for (let i = classLine + 1; i < lines.length; i++) {
+    const indent = lines[i].search(/\S/);
+    if (indent !== -1 && indent <= classIndent) { return i - 1; }
+  }
+  return lines.length - 1;
+}
+
+// ---------------------------------------------------------------------------
+// Command builders
+// ---------------------------------------------------------------------------
+
+/** Escape a path for use in a shell command. */
+function escapePath(p: string): string {
+  return p.replace(/(["\s\\])/g, '\\$1');
+}
+
+/** Build the *first-run* manim command that renders and enters IPython. */
+function buildFirstRunCommand(
+  filePath: string, sceneName: string,
+  cursorLine: number, classLine: number,
+): string {
+  const b = backend();
+  const prefix = config().get<string>('shellPrefix', '');
+  const dir = path.dirname(filePath);
+  const fileName = path.basename(filePath);
+  const parts: string[] = [];
+  if (prefix) { parts.push(prefix); }
+  parts.push(`cd ${escapePath(dir)}`);
+
+  if (b === 'manimgl') {
+    if (cursorLine !== classLine) {
+      // Cursor inside class → skip animations + embed at cursor line (Sublime: -se {row+1})
+      parts.push(`PYTHONPATH=. manimgl ${escapePath(fileName)} ${sceneName} -s -e ${cursorLine + 1}`);
+    } else {
+      // Cursor on class line → full animation, no embed (Sublime: just file + scene)
+      parts.push(`PYTHONPATH=. manimgl ${escapePath(fileName)} ${sceneName}`);
+    }
+  } else {
+    parts.push(`PYTHONPATH=. manine ${escapePath(fileName)} ${sceneName} -p`);
+  }
+  return parts.join(' && ');
+}
+
+/** Build the Render command (staged, no enter). */
+function buildRenderCommand(filePath: string, sceneName: string): string {
+  const b = backend();
+  const prefix = config().get<string>('shellPrefix', '');
+  const dir = path.dirname(filePath);
+  const fileName = path.basename(filePath);
+  const parts: string[] = [];
+  if (prefix) { parts.push(prefix); }
+  parts.push(`cd ${escapePath(dir)}`);
+  if (b === 'manimgl') {
+    parts.push(`PYTHONPATH=. manimgl ${escapePath(fileName)} ${sceneName} --prerun -w`);
+  } else {
+    parts.push(`PYTHONPATH=. manine ${escapePath(fileName)} ${sceneName} --write_to_movie -p`);
+  }
+  return parts.join(' && ');
+}
+
+// ---------------------------------------------------------------------------
+// Checkpoint paste
+// ---------------------------------------------------------------------------
+function checkpointPaste(editor: vscode.TextEditor, args: string = '') {
+  const doc = editor.document;
+  const sel = editor.selection;
+  const terminalName = 'Manim';
+
+  doc.save();
+
+  const selectedText = sel.isEmpty
+    ? doc.lineAt(sel.active.line).text.trim()
+    : doc.getText(sel);
+
+  const firstLine = selectedText.split('\n')[0].trimStart();
+  const startsWithComment = firstLine.startsWith('#');
+
+  let command: string;
+  if (selectedText.split('\n').length === 1 && !startsWithComment) {
+    command = selectedText;
+  } else {
+    const comment = startsWithComment ? firstLine : '#';
+    const lineCount = selectedText.split('\n').length;
+    command = `checkpoint_paste(${args}) ${comment} (${lineCount} lines)`;
+  }
+
+  // checkpoint_paste() in manimgl reads from the system clipboard
+  vscode.env.clipboard.writeText(selectedText);
+
+  const terminal = findOrCreateTerminal(terminalName);
+  sendText(terminal, command, { center: true, newline: true });
+
+  vscode.window.showTextDocument(doc, editor.viewColumn);
+}
+
+// ---------------------------------------------------------------------------
+// Extension activation
+// ---------------------------------------------------------------------------
 export function activate(context: vscode.ExtensionContext) {
-  console.log('Congratulations, your extension "manine-commands" is now active!');
+  console.log('manine-commands activated');
 
-  // 注册所有命令
+  // Reset IPython state when a terminal is closed
   context.subscriptions.push(
-    // Manine: Run Scene
+    vscode.window.onDidCloseTerminal(terminal => {
+      ipythonState.delete(terminal.name);
+    }),
+  );
+
+  // ── RunScene (restart) ────────────────────────────────────────────────
+  context.subscriptions.push(
     vscode.commands.registerCommand('manine-commands.manineRunScene', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
-          vscode.window.showErrorMessage('没有活动的编辑器窗口');
-          return;
+        vscode.window.showErrorMessage('No active editor');
+        return;
       }
+
+      const doc = editor.document;
+      await doc.save();
+
+      const terminalName = 'Manim';
+      const terminal = findOrCreateTerminal(terminalName);
 
       try {
-          // 保存当前文件
-          await editor.document.save();
-          const document = editor.document;
-          const filePath = document.uri.fsPath;
-          const cursorLine = editor.selection.active.line;
+        const cursorLine = editor.selection.active.line;
+        const { sceneName, classLine } = getSceneInfo(doc, cursorLine);
+        const command = buildFirstRunCommand(doc.uri.fsPath, sceneName, cursorLine, classLine);
 
-          // 获取场景信息
-          const {name: sceneName, line: sceneLine} = getSceneInfo(document, cursorLine);
+        // Quit any existing session, then start fresh
+        terminal.sendText('\x03', false);
+        terminal.sendText('quit');
+        setTimeout(() => {
+          sendText(terminal, command, { center: false });
+        }, 200);
 
-          // 构建命令参数
-          const cmds = ['manine', filePath, sceneName];
-          let enter = false;
-
-          // 添加行号参数（如果光标不在场景定义行）
-          if (cursorLine !== sceneLine) {
-              // cmds.push(`-se ${cursorLine + 1}`); // VS Code行号从0开始，Manim需要从1开始
-              enter = true;
-          }
-
-          const command = cmds.join(' ');
-
-          // 复制命令到剪贴板
-          await vscode.env.clipboard.writeText(command);
-
-          // 获取或创建终端
-          const terminal = vscode.window.activeTerminal || vscode.window.createTerminal('Manine Terminal');
-
-          // 确保终端就绪后发送命令（模拟Sublime的延迟）
-          setTimeout(() => {
-              terminal.sendText(command);
-              terminal.show();
-
-              // 焦点管理
-              if (enter) {
-                  // 保持光标在编辑器
-                  vscode.window.showTextDocument(document, editor.viewColumn);
-              } else {
-                  // 切换到终端
-                  terminal.show();
-              }
-          }, 500); // 500ms延迟确保终端就绪
-
-          vscode.window.showInformationMessage(`已发送命令到终端: ${sceneName}`);
-      } catch (error) {
-          vscode.window.showErrorMessage(error instanceof Error ? error.message : '运行场景时发生错误');
+        setTimeout(() => vscode.window.showTextDocument(doc, editor.viewColumn), 500);
+      } catch (e) {
+        vscode.window.showErrorMessage(e instanceof Error ? e.message : 'RunScene failed');
       }
     }),
+  );
 
-    // Manine: Exit Scene
-    vscode.commands.registerCommand('manine-commands.manineExit', () => {
-      const terminal = vscode.window.activeTerminal;
-      if (terminal) {
-        terminal.sendText('\x03quit\n'); // 发送Ctrl+C和退出命令
+  // ── Reload (quick, without restarting manimgl) ────────────────────────
+  context.subscriptions.push(
+    vscode.commands.registerCommand('manine-commands.manineReload', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        vscode.window.showErrorMessage('No active editor');
+        return;
       }
+
+      const doc = editor.document;
+      await doc.save();
+
+      const cursorLine = editor.selection.active.line;
+      const terminalName = 'Manim';
+      const terminal = findOrCreateTerminal(terminalName);
+
+      sendText(terminal, `reload(${cursorLine + 1})`);
+      vscode.window.showTextDocument(doc, editor.viewColumn);
+    }),
+  );
+
+  // ── Exit ──────────────────────────────────────────────────────────────
+  context.subscriptions.push(
+    vscode.commands.registerCommand('manine-commands.manineExit', () => {
+      const terminalName = 'Manim';
+      const terminal = findOrCreateTerminal(terminalName);
+
+      terminal.sendText('\x03', false); // Ctrl+C
+      setTimeout(() => {
+        terminal.sendText('\x0C', false); // Ctrl+L clear
+        terminal.sendText('quit');
+      }, 100);
+
+      setIpython(terminalName, false);
+      terminal.show();
+    }),
+  );
+
+  // ── CheckpointPaste ───────────────────────────────────────────────────
+  context.subscriptions.push(
+    vscode.commands.registerCommand('manine-commands.manineCheckpointPaste', () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        vscode.window.showErrorMessage('No active editor');
+        return;
+      }
+      checkpointPaste(editor);
+    }),
+  );
+
+  // ── RecordedCheckpointPaste ───────────────────────────────────────────
+  context.subscriptions.push(
+    vscode.commands.registerCommand('manine-commands.manineRecordedCheckpointPaste', () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        vscode.window.showErrorMessage('No active editor');
+        return;
+      }
+      checkpointPaste(editor, 'record=True, progress_bar=False');
+    }),
+  );
+
+  // ── SkippedCheckpointPaste ────────────────────────────────────────────
+  context.subscriptions.push(
+    vscode.commands.registerCommand('manine-commands.manineSkippedCheckpointPaste', () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        vscode.window.showErrorMessage('No active editor');
+        return;
+      }
+      checkpointPaste(editor, 'skip=True');
+    }),
+  );
+
+  // ── Render ────────────────────────────────────────────────────────────
+  context.subscriptions.push(
+    vscode.commands.registerCommand('manine-commands.manineRender', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        vscode.window.showErrorMessage('No active editor');
+        return;
+      }
+
+      const doc = editor.document;
+      await doc.save();
+
+      try {
+        const { sceneName } = getSceneInfo(doc, editor.selection.active.line);
+        const command = buildRenderCommand(doc.uri.fsPath, sceneName);
+
+        await vscode.env.clipboard.writeText(command);
+
+        const terminal = findOrCreateTerminal('Rendering');
+        sendText(terminal, command, { center: true, newline: false });
+        terminal.show();
+
+        vscode.window.showInformationMessage(`Render staged: ${command}`);
+      } catch (e) {
+        vscode.window.showErrorMessage(e instanceof Error ? e.message : 'Render failed');
+      }
+    }),
+  );
+
+  // ── OpenMirroredDirectory ─────────────────────────────────────────────
+  context.subscriptions.push(
+    vscode.commands.registerCommand('manine-commands.manineOpenMirroredDirectory', () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        vscode.window.showErrorMessage('No active editor');
+        return;
+      }
+
+      const filePath = editor.document.uri.fsPath;
+      const cfg = config();
+      const source = cfg.get<string>('mirroredDirectory.source', '');
+      const target = cfg.get<string>('mirroredDirectory.target', '');
+
+      let openPath: string;
+
+      if (source && target && filePath.startsWith(source)) {
+        openPath = target + filePath.substring(source.length).replace(/\.py$/, '');
+      } else {
+        openPath = filePath.replace(/\.py$/, '');
+      }
+
+      exec(`open "${openPath}"`, (error: Error | null) => {
+        if (error) {
+          vscode.window.showErrorMessage(`Failed to open: ${openPath}`);
+        }
+      });
     }),
   );
 }
 
-// This method is called when your extension is deactivated
 export function deactivate() {}
-
-// 辅助函数: 从Python文件中提取场景名称和行号
-function getSceneInfo(document: vscode.TextDocument, cursorLine: number): {name: string, line: number} {
-    const text = document.getText();
-    const allLines = text.split('\n');
-    const classLines: Array<{name: string, line: number}> = [];
-
-    // 匹配所有继承Scene的类定义
-    const classRegex = /class\s+([A-Za-z0-9_]+)\s*\(.*Scene\):/g;
-    let match: RegExpExecArray | null;
-    while ((match = classRegex.exec(text)) !== null) {
-        const lineNumber = allLines.findIndex(line => line.includes(match![0]));
-        if (lineNumber !== -1) {
-            classLines.push({
-                name: match[1],
-                line: lineNumber
-            });
-        }
-    }
-
-    // 找到光标前最后一个类定义
-    const targetClass = classLines
-        .filter(cls => cls.line <= cursorLine)
-        .sort((a, b) => b.line - a.line)[0];
-
-    if (!targetClass) {
-        throw new Error('未找到有效的Scene类定义');
-    }
-    return targetClass;
-}
-// function getSceneName(document: vscode.TextDocument): string {
-//   const text = document.getText();
-//   const match = text.match(/class\s+([A-Za-z0-9_]+)\s*\(.*Scene\)/);
-//   return match ? match[1] : 'Scene';
-// }
