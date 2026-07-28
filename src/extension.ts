@@ -166,20 +166,17 @@ function buildFirstRunCommand(
   const prefix = config().get<string>('shellPrefix', '');
   const dir = path.dirname(filePath);
   const fileName = path.basename(filePath);
-  const parts: string[] = [];
-  if (prefix) { parts.push(prefix); }
-  parts.push(`cd ${escapePath(dir)}`);
 
-  if (b === 'manimgl') {
-    if (cursorLine !== classLine) {
-      // Cursor inside class → skip animations + embed at cursor line (Sublime: -se {row+1})
-      parts.push(`PYTHONPATH=. manimgl ${escapePath(fileName)} ${sceneName} -s -e ${cursorLine + 1}`);
-    } else {
-      // Cursor on class line → full animation, no embed (Sublime: just file + scene)
-      parts.push(`PYTHONPATH=. manimgl ${escapePath(fileName)} ${sceneName}`);
-    }
+  const manimCmd = (cursorLine !== classLine)
+    ? `${b} ${escapePath(fileName)} ${sceneName} -s -e ${cursorLine + 1}`
+    : `${b} ${escapePath(fileName)} ${sceneName}`;
+
+  const parts: string[] = [];
+  parts.push(`cd ${escapePath(dir)}`);
+  if (prefix) {
+    parts.push(`PYTHONPATH=. ${prefix} ${manimCmd}`);
   } else {
-    parts.push(`PYTHONPATH=. manine ${escapePath(fileName)} ${sceneName} -p`);
+    parts.push(`PYTHONPATH=. ${manimCmd}`);
   }
   return parts.join(' && ');
 }
@@ -190,13 +187,15 @@ function buildRenderCommand(filePath: string, sceneName: string): string {
   const prefix = config().get<string>('shellPrefix', '');
   const dir = path.dirname(filePath);
   const fileName = path.basename(filePath);
+
+  const manimCmd = `${b} ${escapePath(fileName)} ${sceneName} --prerun -w`;
+
   const parts: string[] = [];
-  if (prefix) { parts.push(prefix); }
   parts.push(`cd ${escapePath(dir)}`);
-  if (b === 'manimgl') {
-    parts.push(`PYTHONPATH=. manimgl ${escapePath(fileName)} ${sceneName} --prerun -w`);
+  if (prefix) {
+    parts.push(`PYTHONPATH=. ${prefix} ${manimCmd}`);
   } else {
-    parts.push(`PYTHONPATH=. manine ${escapePath(fileName)} ${sceneName} --write_to_movie -p`);
+    parts.push(`PYTHONPATH=. ${manimCmd}`);
   }
   return parts.join(' && ');
 }
@@ -266,15 +265,25 @@ export function activate(context: vscode.ExtensionContext) {
 
       try {
         const cursorLine = editor.selection.active.line;
-        const { sceneName, classLine } = getSceneInfo(doc, cursorLine);
-        const command = buildFirstRunCommand(doc.uri.fsPath, sceneName, cursorLine, classLine);
 
-        // Quit any existing session, then start fresh
-        terminal.sendText('\x03', false);
-        terminal.sendText('quit');
-        setTimeout(() => {
-          sendText(terminal, command, { center: false });
-        }, 200);
+        if (isIpython(terminalName)) {
+          // Already in IPython → quit first, then restart
+          terminal.sendText('\x03', false);
+          terminal.sendText('\x0C', false);
+          terminal.sendText('quit');
+          setTimeout(() => {
+            const { sceneName, classLine } = getSceneInfo(doc, cursorLine);
+            const command = buildFirstRunCommand(doc.uri.fsPath, sceneName, cursorLine, classLine);
+            sendText(terminal, command, { center: false });
+          }, 200);
+        } else {
+          // First run → send directly
+          const { sceneName, classLine } = getSceneInfo(doc, cursorLine);
+          const command = buildFirstRunCommand(doc.uri.fsPath, sceneName, cursorLine, classLine);
+          sendText(terminal, command);
+          firstRunTime.set(terminalName, Date.now());
+          setTimeout(() => setIpython(terminalName, true), 3000);
+        }
 
         setTimeout(() => vscode.window.showTextDocument(doc, editor.viewColumn), 500);
       } catch (e) {

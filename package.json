@@ -4,6 +4,7 @@
   "description": "Manim workflow commands — port of 3b1b's Sublime custom commands to VS Code",
   "version": "0.1.0",
   "publisher": "ajiu9",
+  "icon": "icon.png",
   "main": "./out/extension.js",
   "repository": {
     "type": "git",
