@@ -2,7 +2,7 @@
   "name": "manine-commands",
   "displayName": "manine-commands",
   "description": "Manim workflow commands — port of 3b1b's Sublime custom commands to VS Code",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "ajiu9",
   "icon": "icon.png",
   "main": "./out/extension.js",
