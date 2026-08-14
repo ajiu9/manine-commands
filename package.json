@@ -2,7 +2,7 @@
   "name": "manine-commands",
   "displayName": "manine-commands",
   "description": "Manim workflow commands — port of 3b1b's Sublime custom commands to VS Code",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "ajiu9",
   "icon": "icon.png",
   "main": "./out/extension.js",
@@ -21,14 +21,38 @@
   ],
   "contributes": {
     "commands": [
-      { "command": "manine-commands.manineRunScene", "title": "Manim: Run Scene" },
-      { "command": "manine-commands.manineReload", "title": "Manim: Reload" },
-      { "command": "manine-commands.manineExit", "title": "Manim: Exit" },
-      { "command": "manine-commands.manineCheckpointPaste", "title": "Manim: Checkpoint Paste" },
-      { "command": "manine-commands.manineRecordedCheckpointPaste", "title": "Manim: Recorded Checkpoint Paste" },
-      { "command": "manine-commands.manineSkippedCheckpointPaste", "title": "Manim: Skipped Checkpoint Paste" },
-      { "command": "manine-commands.manineRender", "title": "Manim: Render (stage command)" },
-      { "command": "manine-commands.manineOpenMirroredDirectory", "title": "Manim: Open Mirrored Directory" }
+      {
+        "command": "manine-commands.manineRunScene",
+        "title": "Manim: Run Scene"
+      },
+      {
+        "command": "manine-commands.manineReload",
+        "title": "Manim: Reload"
+      },
+      {
+        "command": "manine-commands.manineExit",
+        "title": "Manim: Exit"
+      },
+      {
+        "command": "manine-commands.manineCheckpointPaste",
+        "title": "Manim: Checkpoint Paste"
+      },
+      {
+        "command": "manine-commands.manineRecordedCheckpointPaste",
+        "title": "Manim: Recorded Checkpoint Paste"
+      },
+      {
+        "command": "manine-commands.manineSkippedCheckpointPaste",
+        "title": "Manim: Skipped Checkpoint Paste"
+      },
+      {
+        "command": "manine-commands.manineRender",
+        "title": "Manim: Render (stage command)"
+      },
+      {
+        "command": "manine-commands.manineOpenMirroredDirectory",
+        "title": "Manim: Open Mirrored Directory"
+      }
     ],
     "configuration": {
       "title": "Manine Commands",
@@ -36,7 +60,10 @@
         "manine-commands.backend": {
           "type": "string",
           "default": "manine",
-          "enum": ["manimgl", "manine"],
+          "enum": [
+            "manimgl",
+            "manine"
+          ],
           "description": "The manim backend to use (manimgl or manine)"
         },
         "manine-commands.mirroredDirectory.source": {
@@ -57,28 +84,95 @@
         "manine-commands.commandStyle": {
           "type": "string",
           "default": "simple",
-          "enum": ["simple", "full"],
+          "enum": [
+            "simple",
+            "full"
+          ],
           "description": "Command style: 'simple' uses relative paths without cd/PYTHONPATH, 'full' includes cd and PYTHONPATH prefix"
         }
       }
     },
     "keybindings": [
-      { "command": "manine-commands.manineRunScene", "key": "cmd+enter", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineRunScene", "key": "ctrl+enter", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineReload", "key": "ctrl+cmd+enter", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineReload", "key": "ctrl+alt+enter", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineExit", "key": "cmd+shift+x", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineExit", "key": "ctrl+shift+x", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineCheckpointPaste", "key": "cmd+shift+c", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineCheckpointPaste", "key": "ctrl+shift+c", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineRecordedCheckpointPaste", "key": "cmd+shift+alt+c", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineRecordedCheckpointPaste", "key": "ctrl+shift+alt+c", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineSkippedCheckpointPaste", "key": "cmd+shift+alt+s", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineSkippedCheckpointPaste", "key": "ctrl+shift+alt+s", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineRender", "key": "cmd+shift+enter", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineRender", "key": "ctrl+shift+enter", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineOpenMirroredDirectory", "key": "cmd+shift+alt+o", "when": "editorLangId == python" },
-      { "command": "manine-commands.manineOpenMirroredDirectory", "key": "ctrl+shift+alt+o", "when": "editorLangId == python" }
+      {
+        "command": "manine-commands.manineRunScene",
+        "key": "cmd+enter",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineRunScene",
+        "key": "ctrl+enter",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineReload",
+        "key": "ctrl+cmd+enter",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineReload",
+        "key": "ctrl+alt+enter",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineExit",
+        "key": "cmd+shift+x",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineExit",
+        "key": "ctrl+shift+x",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineCheckpointPaste",
+        "key": "cmd+shift+c",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineCheckpointPaste",
+        "key": "ctrl+shift+c",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineRecordedCheckpointPaste",
+        "key": "cmd+shift+alt+c",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineRecordedCheckpointPaste",
+        "key": "ctrl+shift+alt+c",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineSkippedCheckpointPaste",
+        "key": "cmd+shift+alt+s",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineSkippedCheckpointPaste",
+        "key": "ctrl+shift+alt+s",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineRender",
+        "key": "cmd+shift+enter",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineRender",
+        "key": "ctrl+shift+enter",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineOpenMirroredDirectory",
+        "key": "cmd+shift+alt+o",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "manine-commands.manineOpenMirroredDirectory",
+        "key": "ctrl+shift+alt+o",
+        "when": "editorLangId == python"
+      }
     ]
   },
   "scripts": {
@@ -87,17 +181,21 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
-    "test": "vscode-test"
+    "test": "vscode-test",
+    "build": "vsce package"
   },
   "devDependencies": {
-    "@types/vscode": "^1.103.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
+    "@types/vscode": "^1.103.0",
     "@typescript-eslint/eslint-plugin": "^8.39.0",
     "@typescript-eslint/parser": "^8.39.0",
-    "eslint": "^9.32.0",
-    "typescript": "^5.9.2",
     "@vscode/test-cli": "^0.0.11",
-    "@vscode/test-electron": "^2.5.2"
+    "@vscode/test-electron": "^2.5.2",
+    "eslint": "^9.32.0",
+    "typescript": "^5.9.2"
+  },
+  "dependencies": {
+    "@vscode/vsce": "^3.9.2"
   }
 }
