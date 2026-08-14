@@ -157,20 +157,38 @@ function escapePath(p: string): string {
   return p.replace(/(["\s\\])/g, '\\$1');
 }
 
+/** Get relative path from workspace root to the file */
+function getRelativePath(filePath: string): string {
+  const workspaceFolders = vscode.workspace.workspaceFolders;
+  if (!workspaceFolders || workspaceFolders.length === 0) {
+    return path.basename(filePath);
+  }
+  const workspaceRoot = workspaceFolders[0].uri.fsPath;
+  const relative = path.relative(workspaceRoot, filePath);
+  return relative || path.basename(filePath);
+}
+
 /** Build the *first-run* manim command that renders and enters IPython. */
 function buildFirstRunCommand(
   filePath: string, sceneName: string,
   cursorLine: number, classLine: number,
 ): string {
   const b = backend();
+  const style = config().get<string>('commandStyle', 'simple');
   const prefix = config().get<string>('shellPrefix', '');
-  const dir = path.dirname(filePath);
-  const fileName = path.basename(filePath);
 
+  // Build manim command part
   const manimCmd = (cursorLine !== classLine)
-    ? `${b} ${escapePath(fileName)} ${sceneName} -s -e ${cursorLine + 1}`
-    : `${b} ${escapePath(fileName)} ${sceneName}`;
+    ? `${b} ${escapePath(getRelativePath(filePath))} ${sceneName} -s -e ${cursorLine + 1}`
+    : `${b} ${escapePath(getRelativePath(filePath))} ${sceneName}`;
 
+  // Simple style: just the command (with optional shell prefix)
+  if (style === 'simple') {
+    return prefix ? `${prefix} ${manimCmd}` : manimCmd;
+  }
+
+  // Full style: cd + PYTHONPATH
+  const dir = path.dirname(filePath);
   const parts: string[] = [];
   parts.push(`cd ${escapePath(dir)}`);
   if (prefix) {
@@ -184,12 +202,18 @@ function buildFirstRunCommand(
 /** Build the Render command (staged, no enter). */
 function buildRenderCommand(filePath: string, sceneName: string): string {
   const b = backend();
+  const style = config().get<string>('commandStyle', 'simple');
   const prefix = config().get<string>('shellPrefix', '');
+
+  const manimCmd = `${b} ${escapePath(getRelativePath(filePath))} ${sceneName} --prerun -w`;
+
+  // Simple style: just the command (with optional shell prefix)
+  if (style === 'simple') {
+    return prefix ? `${prefix} ${manimCmd}` : manimCmd;
+  }
+
+  // Full style: cd + PYTHONPATH
   const dir = path.dirname(filePath);
-  const fileName = path.basename(filePath);
-
-  const manimCmd = `${b} ${escapePath(fileName)} ${sceneName} --prerun -w`;
-
   const parts: string[] = [];
   parts.push(`cd ${escapePath(dir)}`);
   if (prefix) {
@@ -285,7 +309,7 @@ export function activate(context: vscode.ExtensionContext) {
           setTimeout(() => setIpython(terminalName, true), 3000);
         }
 
-        setTimeout(() => vscode.window.showTextDocument(doc, editor.viewColumn), 500);
+        setTimeout(() => terminal.show(), 500);
       } catch (e) {
         vscode.window.showErrorMessage(e instanceof Error ? e.message : 'RunScene failed');
       }

@@ -31,11 +31,11 @@
       { "command": "manine-commands.manineOpenMirroredDirectory", "title": "Manim: Open Mirrored Directory" }
     ],
     "configuration": {
-      "title": "Manim Commands",
+      "title": "Manine Commands",
       "properties": {
         "manine-commands.backend": {
           "type": "string",
-          "default": "manimgl",
+          "default": "manine",
           "enum": ["manimgl", "manine"],
           "description": "The manim backend to use (manimgl or manine)"
         },
@@ -53,6 +53,12 @@
           "type": "string",
           "default": "",
           "description": "Shell command to run before manim commands (e.g. 'micromamba activate manine &&')"
+        },
+        "manine-commands.commandStyle": {
+          "type": "string",
+          "default": "simple",
+          "enum": ["simple", "full"],
+          "description": "Command style: 'simple' uses relative paths without cd/PYTHONPATH, 'full' includes cd and PYTHONPATH prefix"
         }
       }
     },
